@@ -90,12 +90,12 @@ extension McuMgrTransportError: LocalizedError {
             return "Connection timed out."
         case .connectionFailed(let underlying):
             if let nsError = underlying.map({ $0 as NSError }) {
-                return "Connection failed. Underlying: \(nsError.localizedDescription) [\(nsError.domain):\(nsError.code)]"
+                return "Connection failed. \(nsError.localizedDescription) [\(nsError.domain):\(nsError.code)]"
             }
             return "Connection failed."
         case .disconnected(let underlying):
             if let nsError = underlying.map({ $0 as NSError }) {
-                return "Device disconnected unexpectedly. Underlying: \(nsError.localizedDescription) [\(nsError.domain):\(nsError.code)]"
+                return "Device disconnected unexpectedly. \(nsError.localizedDescription) [\(nsError.domain):\(nsError.code)]"
             }
             return "Device disconnected unexpectedly."
         case .sendTimeout:
