@@ -44,8 +44,12 @@ extension McuMgrBleTransport: CBCentralManagerDelegate {
         guard self.identifier == peripheral.identifier else {
             return
         }
-        log(msg: "Peripheral disconnected", atLevel: .info)
-        didDisconnect()
+        if let error {
+            log(msg: "Peripheral disconnected: \(error.localizedDescription)", atLevel: .warning)
+        } else {
+            log(msg: "Peripheral disconnected", atLevel: .info)
+        }
+        didDisconnect(error)
         notifyStateChanged(.disconnected)
     }
     
@@ -53,7 +57,11 @@ extension McuMgrBleTransport: CBCentralManagerDelegate {
         guard self.identifier == peripheral.identifier else {
             return
         }
-        log(msg: "Peripheral failed to connect", atLevel: .warning)
-        connectionLock.open(McuMgrTransportError.connectionFailed)
+        if let error {
+            log(msg: "Peripheral failed to connect: \(error.localizedDescription)", atLevel: .warning)
+        } else {
+            log(msg: "Peripheral failed to connect", atLevel: .warning)
+        }
+        connectionLock.open(McuMgrTransportError.connectionFailed(error))
     }
 }

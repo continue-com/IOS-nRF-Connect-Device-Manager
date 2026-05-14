@@ -53,13 +53,13 @@ public typealias ConnectionCallback = (ConnectionResult) -> Void
 
 // MARK: - McuMgrTransportError
 
-public enum McuMgrTransportError: Error, Hashable {
+public enum McuMgrTransportError: Error {
     /// Connection to the remote device has timed out.
     case connectionTimeout
     /// Connection to the remote device has failed.
-    case connectionFailed
+    case connectionFailed(_ underlyingError: Error? = nil)
     /// Device has disconnected.
-    case disconnected
+    case disconnected(_ underlyingError: Error? = nil)
     /// Sending the request to the device has timed out.
     case sendTimeout
     /// Sending the request to the device has failed.
@@ -88,9 +88,15 @@ extension McuMgrTransportError: LocalizedError {
         switch self {
         case .connectionTimeout:
             return "Connection timed out."
-        case .connectionFailed:
+        case .connectionFailed(let underlying):
+            if let nsError = underlying.map({ $0 as NSError }) {
+                return "Connection failed. Underlying: \(nsError.localizedDescription) [\(nsError.domain):\(nsError.code)]"
+            }
             return "Connection failed."
-        case .disconnected:
+        case .disconnected(let underlying):
+            if let nsError = underlying.map({ $0 as NSError }) {
+                return "Device disconnected unexpectedly. Underlying: \(nsError.localizedDescription) [\(nsError.domain):\(nsError.code)]"
+            }
             return "Device disconnected unexpectedly."
         case .sendTimeout:
             return "Sending the request timed out."
@@ -108,6 +114,48 @@ extension McuMgrTransportError: LocalizedError {
             return "Device Busy. Will retry after a short wait..."
         case .peripheralNotReadyForWriteWithoutResponse:
             return "Peripheral unable to receive Data over BLE. Have you tried reducing the number of buffers?"
+        }
+    }
+}
+
+// MARK: - Equatable & Hashable
+
+extension McuMgrTransportError: Equatable {
+    public static func == (lhs: McuMgrTransportError, rhs: McuMgrTransportError) -> Bool {
+        switch (lhs, rhs) {
+        case (.connectionTimeout, .connectionTimeout),
+             (.connectionFailed, .connectionFailed),
+             (.disconnected, .disconnected),
+             (.sendTimeout, .sendTimeout),
+             (.sendFailed, .sendFailed),
+             (.badChunking, .badChunking),
+             (.badHeader, .badHeader),
+             (.badResponse, .badResponse),
+             (.waitAndRetry, .waitAndRetry),
+             (.peripheralNotReadyForWriteWithoutResponse, .peripheralNotReadyForWriteWithoutResponse):
+            return true
+        case (.insufficientMtu(let a), .insufficientMtu(let b)):
+            return a == b
+        default:
+            return false
+        }
+    }
+}
+
+extension McuMgrTransportError: Hashable {
+    public func hash(into hasher: inout Hasher) {
+        switch self {
+        case .connectionTimeout:          hasher.combine(0)
+        case .connectionFailed:           hasher.combine(1)
+        case .disconnected:               hasher.combine(2)
+        case .sendTimeout:                hasher.combine(3)
+        case .sendFailed:                 hasher.combine(4)
+        case .insufficientMtu(let mtu):   hasher.combine(5); hasher.combine(mtu)
+        case .badChunking:                hasher.combine(6)
+        case .badHeader:                  hasher.combine(7)
+        case .badResponse:                hasher.combine(8)
+        case .waitAndRetry:               hasher.combine(9)
+        case .peripheralNotReadyForWriteWithoutResponse: hasher.combine(10)
         }
     }
 }
