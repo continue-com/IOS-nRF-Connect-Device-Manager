@@ -337,10 +337,12 @@ extension McuMgrBleTransport: McuMgrTransport {
         robWriteBuffer = McuMgrBleROBWriteBuffer(logDelegate)
     }
     
-    internal func didDisconnect() {
+    internal func didDisconnect(_ error: Error? = nil) {
         modePeripherals[mode]?.delegate = nil
         smpCharacteristic = nil
-        connectionLock.open(McuMgrTransportError.disconnected)
+        let transportError = McuMgrTransportError.disconnected(error)
+        connectionLock.open(transportError)
+        writeState.onError(transportError)
         state = .disconnected
     }
     

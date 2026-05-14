@@ -12,11 +12,11 @@
       },
       {
         "package": "iOSCommonLibraries",
-        "repositoryURL": "https://github.com/NordicPlayground/IOS-Common-Libraries",
+        "repositoryURL": "https://github.com/nordicsemi/IOS-Common-Libraries",
         "state": {
           "branch": null,
-          "revision": "5c554c47e51dab07914d0320897f3db19daa38d7",
-          "version": "0.2.0"
+          "revision": "5971f4ffdf0d7b0ed12117b4456cece17479b400",
+          "version": "0.2.3"
         }
       },
       {
