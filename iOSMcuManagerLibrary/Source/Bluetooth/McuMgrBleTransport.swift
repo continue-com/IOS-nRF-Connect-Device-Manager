@@ -57,7 +57,28 @@ public class McuMgrBleTransport: NSObject {
     /// There's no longer a @peripheral property. Instead, since we had to add
     /// the modes, we store ``CBPeripheral``s in a dictionary we query based
     /// on the current ``mode``.
-    internal var modePeripherals: [McuMgrTransportMode: CBPeripheral]
+    ///
+    /// Access is serialized on ``modePeripheralsQueue``, mirroring how
+    /// ``McuMgrBleTransportWriteState`` guards its own state. CoreBluetooth
+    /// delivers `CBCentralManagerDelegate` callbacks (e.g. `centralManagerDidUpdateState`)
+    /// on the central manager's background queue, and those callbacks mutate this
+    /// dictionary concurrently with main-thread API calls / `init`. A raw Swift
+    /// `Dictionary` mutated from two threads can have its copy-on-write storage
+    /// freed by one thread while another is reading it, faulting inside
+    /// `Dictionary._Variant.isUniquelyReferenced()` (EXC_BAD_ACCESS). Always go
+    /// through ``peripheral(for:)`` / ``setPeripheral(_:for:)``.
+    private let modePeripheralsQueue = DispatchQueue(label: "McuMgrBleTransport.modePeripherals")
+    private var _modePeripherals: [McuMgrTransportMode: CBPeripheral] = [:]
+
+    /// Thread-safe read of the peripheral registered for the given mode.
+    internal func peripheral(for mode: McuMgrTransportMode) -> CBPeripheral? {
+        modePeripheralsQueue.sync { _modePeripherals[mode] }
+    }
+
+    /// Thread-safe write of the peripheral for the given mode.
+    internal func setPeripheral(_ peripheral: CBPeripheral?, for mode: McuMgrTransportMode) {
+        modePeripheralsQueue.sync { _modePeripherals[mode] = peripheral }
+    }
     
     /// SMP Characteristic object. Used to write requests and receive
     /// notifications.
@@ -179,14 +200,18 @@ public class McuMgrBleTransport: NSObject {
         self.operationQueue.maxConcurrentOperationCount = 1
         self.configuration = configuration
         self.mode = .default
-        self.modePeripherals = [:]
         super.init()
 
-        self.centralManager.delegate = self
         if let peripheral {
-            modePeripherals[mode] = peripheral
+            setPeripheral(peripheral, for: mode)
         }
-        
+        // Register as delegate only AFTER `modePeripherals` is populated. Assigning
+        // the delegate causes CoreBluetooth to deliver `centralManagerDidUpdateState`
+        // on the manager's background queue, which itself writes `modePeripherals`.
+        // Doing this last (together with `modePeripheralsQueue`) closes the init-time
+        // data race that was faulting in `Dictionary` copy-on-write.
+        self.centralManager.delegate = self
+
         self.mtu = {
             let defaultMtu = McuManager.getDefaultMtu(scheme: getScheme())
             guard let peripheral else {
@@ -202,7 +227,7 @@ public class McuMgrBleTransport: NSObject {
     }
     
     public var name: String? {
-        return modePeripherals[mode]?.name
+        return peripheral(for: mode)?.name
     }
     
     public private(set) var identifier: UUID
@@ -210,7 +235,7 @@ public class McuMgrBleTransport: NSObject {
     // MARK: notifyPeripheralDelegate
     
     private func notifyPeripheralDelegate() {
-        guard let delegate, let peripheral = modePeripherals[mode] else { return }
+        guard let delegate, let peripheral = peripheral(for: mode) else { return }
         delegate.peripheral(peripheral, didChangeStateTo: state)
     }
 }
@@ -228,17 +253,17 @@ extension McuMgrBleTransport: McuMgrTransport {
             throw McuMgrBleTransportError.alreadyInRequestedMode
         }
         
-        guard modePeripherals[mode]?.state == .disconnected else {
+        guard peripheral(for: mode)?.state == .disconnected else {
             throw McuMgrBleTransportError.modeSwitchRequestedWithPeripheralStillConnected
         }
         
         didDisconnect()
         softReset()
         if let modePeripheral = modeParameter as? CBPeripheral {
-            modePeripherals[newMode] = modePeripheral
+            setPeripheral(modePeripheral, for: newMode)
         }
-        
-        guard let newPeripheral = modePeripherals[newMode] else {
+
+        guard let newPeripheral = peripheral(for: newMode) else {
             throw McuMgrBleTransportError.modeSwitchRequestedWithoutPeripheral
         }
         mode = newMode
@@ -298,7 +323,7 @@ extension McuMgrBleTransport: McuMgrTransport {
     }
     
     public func close() {
-        if let peripheral = modePeripherals[mode],
+        if let peripheral = peripheral(for: mode),
            peripheral.state == .connected || peripheral.state == .connecting {
             log(msg: "Cancelling connection...", atLevel: .verbose)
             state = .disconnecting
@@ -338,7 +363,7 @@ extension McuMgrBleTransport: McuMgrTransport {
     }
     
     internal func didDisconnect(_ error: Error? = nil) {
-        modePeripherals[mode]?.delegate = nil
+        peripheral(for: mode)?.delegate = nil
         smpCharacteristic = nil
         let transportError = McuMgrTransportError.disconnected(error)
         connectionLock.open(transportError)
@@ -361,7 +386,7 @@ extension McuMgrBleTransport: McuMgrTransport {
         // Wait until it is ready, and timeout if we do not get a valid peripheral instance
         let targetPeripheral: CBPeripheral
 
-        if let existing = modePeripherals[mode], centralManager.state == .poweredOn {
+        if let existing = peripheral(for: mode), centralManager.state == .poweredOn {
             targetPeripheral = existing
         } else {
             connectionLock.close(key: McuMgrBleTransportKey.awaitingCentralManager.rawValue)
@@ -373,7 +398,7 @@ extension McuMgrBleTransport: McuMgrTransport {
             case let .failure(error):
                 return .failure(error)
             case .success:
-                guard let target = modePeripherals[mode] else {
+                guard let target = peripheral(for: mode) else {
                     return .failure(McuMgrTransportError.connectionTimeout)
                 }
                 // continue

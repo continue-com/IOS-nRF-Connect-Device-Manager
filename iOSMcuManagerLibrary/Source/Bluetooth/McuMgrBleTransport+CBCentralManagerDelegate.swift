@@ -19,7 +19,7 @@ extension McuMgrBleTransport: CBCentralManagerDelegate {
                 .retrievePeripherals(withIdentifiers: [identifier])
                 .first {
                 log(msg: "\(#function): Setting Peripheral for \(mode) mode.", atLevel: .debug)
-                modePeripherals[mode] = peripheral
+                setPeripheral(peripheral, for: mode)
                 connectionLock.open(key: McuMgrBleTransportKey.awaitingCentralManager.rawValue)
             } else {
                 connectionLock.open(McuMgrBleTransportError.centralManagerNotReady)
