@@ -182,11 +182,18 @@ public class McuMgrBleTransport: NSObject {
         self.modePeripherals = [:]
         super.init()
 
-        self.centralManager.delegate = self
         if let peripheral {
             modePeripherals[mode] = peripheral
         }
-        
+
+        // Assign the delegate only once `modePeripherals` is populated. CoreBluetooth
+        // reports the adapter state on `centralManager`'s queue as soon as a delegate
+        // is set, and centralManagerDidUpdateState(_:) writes `modePeripherals` — so
+        // assigning it any earlier races that write against the one above, corrupting
+        // the Dictionary's storage when Bluetooth is already powered on. Everything
+        // the delegate callbacks touch is initialized by this point.
+        self.centralManager.delegate = self
+
         self.mtu = {
             let defaultMtu = McuManager.getDefaultMtu(scheme: getScheme())
             guard let peripheral else {
